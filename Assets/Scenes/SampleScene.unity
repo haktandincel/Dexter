@@ -788,6 +788,10 @@ MonoBehaviour:
   movingTargetSpread: 3
   range: 60
   tracerMaterial: {fileID: 2100000, guid: 236237c8c69fa7f4c92618e18bec20e4, type: 2}
+  firstShotExtraSpread: 4
+  secondShotExtraSpread: 1.5
+  spreadFalloffStart: 8
+  spreadPerMeter: 0.2
   flinchTime: 0.35
   headFlinchTime: 0.6
   legSlowTime: 1.2
@@ -2212,6 +2216,10 @@ MonoBehaviour:
   movingTargetSpread: 3
   range: 60
   tracerMaterial: {fileID: 2100000, guid: 236237c8c69fa7f4c92618e18bec20e4, type: 2}
+  firstShotExtraSpread: 4
+  secondShotExtraSpread: 1.5
+  spreadFalloffStart: 8
+  spreadPerMeter: 0.2
   flinchTime: 0.35
   headFlinchTime: 0.6
   legSlowTime: 1.2
@@ -2814,6 +2822,10 @@ MonoBehaviour:
   movingTargetSpread: 3
   range: 60
   tracerMaterial: {fileID: 2100000, guid: 236237c8c69fa7f4c92618e18bec20e4, type: 2}
+  firstShotExtraSpread: 4
+  secondShotExtraSpread: 1.5
+  spreadFalloffStart: 8
+  spreadPerMeter: 0.2
   flinchTime: 0.35
   headFlinchTime: 0.6
   legSlowTime: 1.2
@@ -3266,7 +3278,7 @@ MonoBehaviour:
   handLocalEuler: {x: 7.6830273, y: 3.4503722, z: 28.54098}
   holsterLocalPosition: {x: 0, y: 0, z: 0}
   holsterLocalEuler: {x: 0, y: 0, z: 0}
-  damage: 12
+  damage: 13
   pellets: 8
   spreadAngle: 4.5
   range: 45
@@ -5313,9 +5325,10 @@ MonoBehaviour:
   rifleLayerBlendSpeed: 8
   drawClipLength: 2.0333335
   drawSpeed: 1.4
-  holsterSpeed: 1.8
+  holsterSpeed: 1.6
   grabClipTime: 0.4
-  releaseClipTime: 0.5
+  holsterClipLength: 2.3000002
+  releaseClipTime: 1.27
   drawReadyFraction: 0.82
   attachBlendTime: 0.18
   hideWhenHolstered: 0
@@ -5873,6 +5886,10 @@ MonoBehaviour:
   movingTargetSpread: 3
   range: 60
   tracerMaterial: {fileID: 2100000, guid: 236237c8c69fa7f4c92618e18bec20e4, type: 2}
+  firstShotExtraSpread: 4
+  secondShotExtraSpread: 1.5
+  spreadFalloffStart: 8
+  spreadPerMeter: 0.2
   flinchTime: 0.35
   headFlinchTime: 0.6
   legSlowTime: 1.2

@@ -158,8 +158,8 @@ public class Dismemberment : MonoBehaviour
             BloodFX.Drip(tip, Vector3.zero, dripDuration * 0.8f, 14f);
             if (bloodPool)
             {
-                var pool = BloodFX.Pool(this, pivot, 0.45f, 1.6f, 0.35f);
-                if (pool != null) spawned.Add(pool);
+                // Gövde devrildikten sonra kesik yerin altına leke
+                BloodFX.PoolLater(this, stump, g => spawned.Add(g), 0.6f, 0.45f, 1.6f, transform);
             }
         }
     }

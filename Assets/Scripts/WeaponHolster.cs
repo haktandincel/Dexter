@@ -51,11 +51,13 @@ public class WeaponHolster : MonoBehaviour
     [Tooltip("Rifle Pull Out klibinin uzunluğu (sn, hız uygulanmadan).")]
     public float drawClipLength = 2.033f;
     public float drawSpeed = 1.4f;
-    public float holsterSpeed = 1.8f;
+    public float holsterSpeed = 1.6f;
     [Tooltip("Pull Out klibinde elin silahı kavradığı an (klip saniyesi).")]
     public float grabClipTime = 0.4f;
-    [Tooltip("Put Away (ters klip) içinde silahın sırta bırakıldığı an, orijinal Pull Out zamanı cinsinden.")]
-    public float releaseClipTime = 0.5f;
+    [Tooltip("Rifle Put Away klibinin uzunluğu (sn, hız uygulanmadan).")]
+    public float holsterClipLength = 2.3f;
+    [Tooltip("Put Away klibinde silahın sırta bırakıldığı an (klip saniyesi).")]
+    public float releaseClipTime = 1.27f;
     [Tooltip("Pull Out klibinin bu oranında silah hazır sayılır (ateş edilebilir).")]
     [Range(0.5f, 1f)] public float drawReadyFraction = 0.82f;
     [Tooltip("Silahın sırt ile el arasında yumuşak geçiş süresi.")]
@@ -109,7 +111,7 @@ public class WeaponHolster : MonoBehaviour
     readonly HashSet<int> animParams = new HashSet<int>();
 
     float DrawDuration => drawClipLength / Mathf.Max(0.01f, drawSpeed);
-    float HolsterDuration => drawClipLength / Mathf.Max(0.01f, holsterSpeed);
+    float HolsterDuration => holsterClipLength / Mathf.Max(0.01f, holsterSpeed);
 
     static bool IsRifle(WeaponData w) => w != null && w.holdType == WeaponData.HoldType.Rifle;
 
@@ -274,7 +276,7 @@ public class WeaponHolster : MonoBehaviour
 
             case RifleState.Holstering:
                 rtimer += dt;
-                float release = (drawClipLength - releaseClipTime) / holsterSpeed;
+                float release = releaseClipTime / holsterSpeed;
                 if (InHand && rtimer >= release) AttachToBack(cur);
                 if (rtimer >= HolsterDuration * 0.95f)
                 {

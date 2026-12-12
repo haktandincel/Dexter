@@ -67,6 +67,17 @@ public class EnemyAI : MonoBehaviour
     float nextShotTime, fxOffTime, lastHealth, stateTimer, nextCoverSearch;
     float exposedTimer, coverPickedTime;
     float legSlowUntil;
+    float lastShotTime = -10f;
+    int burstShots;
+
+    [Header("İsabet (oyuncuya tepki süresi tanır)")]
+    [Tooltip("Bir süre ateş etmedikten sonraki ilk atışa eklenen sapma (derece). İlk mermi genelde ıskalar, oyuncu uyarılmış olur.")]
+    public float firstShotExtraSpread = 4f;
+    [Tooltip("İkinci atışa eklenen sapma (derece).")]
+    public float secondShotExtraSpread = 1.5f;
+    [Tooltip("Bu mesafeden sonra her metre için eklenen sapma (derece).")]
+    public float spreadFalloffStart = 8f;
+    public float spreadPerMeter = 0.2f;
 
     [Header("Vuruş tepkisi")]
     [Tooltip("Vurulunca ateşi bu kadar geciktirir (kafa/gövde/kol/bacak).")]
@@ -507,7 +518,15 @@ public class EnemyAI : MonoBehaviour
         Vector3 origin = muzzle != null ? muzzle.position : Eye;
         Vector3 aim = (PlayerChest - origin).normalized;
 
+        // Uzun aradan sonraki ilk atışlar daha isabetsiz (uyarı ateşi), mesafe arttıkça sapma artar
+        if (Time.time - lastShotTime > 4f) burstShots = 0;
+        lastShotTime = Time.time;
         float s = spread;
+        if (burstShots == 0) s += firstShotExtraSpread;
+        else if (burstShots == 1) s += secondShotExtraSpread;
+        burstShots++;
+        float dist = Vector3.Distance(origin, PlayerChest);
+        if (dist > spreadFalloffStart) s += (dist - spreadFalloffStart) * spreadPerMeter;
         if (playerMover != null)
         {
             var v = playerMover.Velocity; v.y = 0f;

@@ -132,10 +132,20 @@ public static class BloodFX
     }
 
     /// <summary>Yerde küçük, yavaşça büyüyen kan lekesi. Oluşturulan objeyi döndürür (temizlik için).</summary>
-    public static GameObject Pool(MonoBehaviour host, Vector3 from, float size = 0.4f, float growTime = 1.5f, float delay = 0.25f)
+    public static GameObject Pool(MonoBehaviour host, Vector3 from, float size = 0.4f, float growTime = 1.5f, float delay = 0.25f, Transform ignore = null)
     {
-        if (!Physics.Raycast(from + Vector3.up * 0.3f, Vector3.down, out RaycastHit hit, 3f, ~0, QueryTriggerInteraction.Ignore))
-            return null;
+        // Karakterin kendi colliderlarını (ve kopan parçaları) atla, gerçek zemini bul
+        var hits = Physics.RaycastAll(from + Vector3.up * 0.3f, Vector3.down, 4f, ~0, QueryTriggerInteraction.Ignore);
+        System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+        RaycastHit hit = default;
+        bool found = false;
+        foreach (var h in hits)
+        {
+            if (ignore != null && h.collider.transform.IsChildOf(ignore)) continue;
+            if (h.rigidbody != null && !h.rigidbody.isKinematic) continue; // hareketli objeler (kopan uzuv vb.)
+            hit = h; found = true; break;
+        }
+        if (!found) return null;
         var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
         go.name = "BloodPool";
         Object.Destroy(go.GetComponent<Collider>());
@@ -147,6 +157,20 @@ public static class BloodFX
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         host.StartCoroutine(Grow(go.transform, size * Random.Range(0.8f, 1.2f), growTime, delay));
         return go;
+    }
+
+    /// <summary>Gecikmeli kan lekesi: bekledikten sonra hedef noktanın (ör. düşmüş gövde) altına konur.</summary>
+    public static void PoolLater(MonoBehaviour host, Transform at, System.Action<GameObject> onCreated, float delay = 0.6f, float size = 0.45f, float growTime = 1.6f, Transform ignore = null)
+    {
+        host.StartCoroutine(PoolLaterRoutine(host, at, onCreated, delay, size, growTime, ignore));
+    }
+
+    static IEnumerator PoolLaterRoutine(MonoBehaviour host, Transform at, System.Action<GameObject> onCreated, float delay, float size, float growTime, Transform ignore)
+    {
+        yield return new WaitForSeconds(delay);
+        if (at == null || host == null) yield break;
+        var go = Pool(host, at.position, size, growTime, 0f, ignore);
+        if (go != null) onCreated?.Invoke(go);
     }
 
     static IEnumerator Grow(Transform t, float size, float time, float delay)
