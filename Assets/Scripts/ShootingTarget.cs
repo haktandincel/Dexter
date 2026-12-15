@@ -16,8 +16,26 @@ public class ShootingTarget : MonoBehaviour, IDamageable
     public float deathReactTime = 0.14f;
     [Tooltip("Yan taraftan gelen ölümcül vuruşta düşerken en fazla bu kadar döner.")]
     public float deathTwist = 35f;
+    [Tooltip("Humanoid karakterlerde ölünce ragdoll'a geç (EnemyRagdoll otomatik eklenir).")]
+    public bool useRagdoll = true;
+    [Tooltip("Ragdoll gövdesinin yerde kalma süresi (sn), sonra yeniden doğar.")]
+    public float corpseTime = 5f;
 
     public float Health { get; private set; }
+
+    public enum KillType { Normal, Headshot, Takedown }
+    /// <summary>Bir hedef öldüğünde tetiklenir (kill sayacı vb.).</summary>
+    public static event System.Action<ShootingTarget, KillType> OnKilled;
+    bool takedownPending;
+    /// <summary>İnfaz sistemi öldürmeden önce çağırır: ölüm "infaz" sayılır.</summary>
+    public void MarkTakedown() => takedownPending = true;
+
+    void ReportKill(KillType normalType)
+    {
+        var t = takedownPending ? KillType.Takedown : normalType;
+        takedownPending = false;
+        OnKilled?.Invoke(this, t);
+    }
     public bool IsDead => Health <= 0f;
 
     Renderer[] renderers;
@@ -32,6 +50,9 @@ public class ShootingTarget : MonoBehaviour, IDamageable
     HitReaction reaction;
     EnemyAI ai;
     Dismemberment dismember;
+    EnemyRagdoll ragdoll;
+    Vector3 lastHitPoint;
+    float lastDamage;
 
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -39,9 +60,17 @@ public class ShootingTarget : MonoBehaviour, IDamageable
     void Awake()
     {
         renderers = GetComponentsInChildren<Renderer>();
-        colliders = GetComponentsInChildren<Collider>();
         rb = GetComponent<Rigidbody>();
         animator = GetComponentInChildren<Animator>();
+        ragdoll = GetComponent<EnemyRagdoll>();
+        if (ragdoll == null && useRagdoll && rb == null && animator != null && animator.isHuman)
+            ragdoll = gameObject.AddComponent<EnemyRagdoll>();
+        if (ragdoll != null && !ragdoll.enabled) ragdoll = null;
+        // Ragdoll collider'ları canlıyken kapalı kalır; onları ShootingTarget yönetmez
+        var cols = new System.Collections.Generic.List<Collider>();
+        foreach (var c in GetComponentsInChildren<Collider>())
+            if (ragdoll == null || !ragdoll.Owns(c)) cols.Add(c);
+        colliders = cols.ToArray();
         reaction = GetComponent<HitReaction>();
         ai = GetComponent<EnemyAI>();
         dismember = GetComponent<Dismemberment>();
@@ -53,15 +82,39 @@ public class ShootingTarget : MonoBehaviour, IDamageable
 
     public void TakeDamage(float amount, Vector3 hitPoint, Vector3 hitDirection)
     {
-        if (Health <= 0f) return;
+        if (Health <= 0f)
+        {
+            // Ölü gövdeye vuruş: ragdoll'u it
+            if (ragdoll != null) ragdoll.Hit(hitPoint, hitDirection, amount);
+            return;
+        }
         Health -= amount;
         lastHitDir = hitDirection;
+        lastHitPoint = hitPoint;
+        lastDamage = amount;
         flash = 1f;
         bool fatal = Health <= 0f;
         if (reaction != null) reaction.React(hitPoint, hitDirection, fatal ? amount * 1.6f : amount);
         if (dismember != null && reaction != null) dismember.TrySever(reaction.LastBone, hitDirection, amount, fatal);
         if (!fatal && ai != null && reaction != null) ai.Flinch(reaction.LastZone, amount);
-        if (Health <= 0f) StartCoroutine(DieAndRespawn());
+        if (Health <= 0f)
+        {
+            bool head = reaction != null && reaction.LastZone == HitReaction.Zone.Head;
+            ReportKill(head ? KillType.Headshot : KillType.Normal);
+            StartCoroutine(DieAndRespawn());
+        }
+    }
+
+    /// <summary>Hasar tepkisi/uzuv koparma olmadan öldürür (infaz sonrası). Ragdoll hafifçe 'dir' yönünde bırakılır.</summary>
+    public void Kill(Vector3 direction)
+    {
+        if (Health <= 0f) return;
+        Health = 0f;
+        lastHitDir = direction;
+        lastHitPoint = transform.position + Vector3.up * 0.3f;
+        lastDamage = 0f;
+        ReportKill(KillType.Normal);
+        StartCoroutine(DieAndRespawn());
     }
 
     void Update()
@@ -81,6 +134,19 @@ public class ShootingTarget : MonoBehaviour, IDamageable
 
     IEnumerator DieAndRespawn()
     {
+        if (ragdoll != null)
+        {
+            foreach (var c in colliders) c.enabled = false;
+            ragdoll.Activate(lastHitPoint, lastHitDir, lastDamage);
+            yield return new WaitForSeconds(corpseTime);
+            transform.SetPositionAndRotation(startPos, startRot);
+            Health = maxHealth;
+            if (dismember != null) dismember.Restore();
+            ragdoll.Deactivate();
+            foreach (var c in colliders) c.enabled = true;
+            yield break;
+        }
+
         if (rb == null && fallOverOnDeath)
         {
             foreach (var c in colliders) c.enabled = false;

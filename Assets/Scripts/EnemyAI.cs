@@ -14,7 +14,7 @@ using UnityEngine.AI;
 [RequireComponent(typeof(NavMeshAgent))]
 public class EnemyAI : MonoBehaviour
 {
-    public enum State { Idle, Chase, Attack, MoveToCover, Hide, Peek, Dead }
+    public enum State { Idle, Chase, Attack, MoveToCover, Hide, Peek, Downed, Dead }
 
     [Header("Referanslar")]
     public Transform player;
@@ -87,6 +87,36 @@ public class EnemyAI : MonoBehaviour
     public float legSlowTime = 1.2f;
     [Range(0.1f, 1f)] public float legSlowMultiplier = 0.4f;
 
+    [Header("Yere çökme (takedown fırsatı)")]
+    [Tooltip("Bacaktan vurulunca yere çöker; oyuncu yaklaşıp infaz edebilir.")]
+    public bool downOnLegHit = true;
+    [Tooltip("Çökmek için bacaklara birikmesi gereken toplam hasar. Tabanca 25 => 3 mermi.")]
+    public float legDownMinDamage = 70f;
+    [Tooltip("Bu süre boyunca bacaktan vurulmazsa biriken bacak hasarı sıfırlanır (sn).")]
+    public float legDamageResetTime = 4f;
+    float legDamageAccum, lastLegHitTime = -100f;
+    [Tooltip("Çökünce ayakta sersemleme (kabza + kafa atışı infazı) olasılığı; gerisi diz çökme (stomp).")]
+    [Range(0f, 1f)] public float stunnedChance = 0.5f;
+    /// <summary>0 = diz çöktü (stomp), 1 = ayakta sersem (kabza + kafa).</summary>
+    public int DownStyle { get; private set; }
+    static int lastDownStyle = -1, sameStyleStreak;
+    [Tooltip("Çökünce konsola hangi infaz tipinin seçildiğini yaz.")]
+    public bool logDowned = true;
+    static readonly int DownStyleHash = Animator.StringToHash("DownStyle");
+    [Tooltip("Yerde kalma süresi; sonra toparlanıp kalkar.")]
+    public float downedTime = 5f;
+    [Tooltip("Kalktıktan sonra bu süre boyunca tekrar çökmez.")]
+    public float downCooldown = 6f;
+    float downedUntil, nextDownAllowed;
+
+    /// <summary>Yerde, infaz edilebilir.</summary>
+    public bool IsDowned => CurrentState == State.Downed && !BeingFinished;
+    /// <summary>İnfaz animasyonu sürüyor.</summary>
+    public bool BeingFinished { get; private set; }
+    bool victimAnimPlaying;
+    static readonly int DownedHash = Animator.StringToHash("Downed");
+    static readonly int VictimHash = Animator.StringToHash("TakedownVictim");
+
     [Header("Siper kararlılığı")]
     [Tooltip("Siper bu kadar süre kesintisiz açıkta kalırsa terk edilir (anlık görüşler sayılmaz).")]
     public float exposedGrace = 0.6f;
@@ -150,6 +180,7 @@ public class EnemyAI : MonoBehaviour
         if (health != null && health.IsDead) { EnterDead(); return; }
         if (CurrentState == State.Dead) Revive();
         agent.speed = Time.time < legSlowUntil ? runSpeed * legSlowMultiplier : runSpeed;
+        if (CurrentState == State.Downed) { UpdateDowned(); UpdateAnimator(); return; }
 
         bool playerAlive = playerHealth == null || !playerHealth.IsDead;
         float dist = Vector3.Distance(transform.position, player.position);
@@ -474,12 +505,71 @@ public class EnemyAI : MonoBehaviour
         transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir.normalized), 10f * Time.deltaTime);
     }
 
+    // =============== Yere çökme ===============
+    void EnterDowned()
+    {
+        ReleaseCover();
+        StopMoving();
+        CurrentState = State.Downed;
+        // Şans + aynı tipin üst üste 2'den fazla gelmemesi (tüm düşmanlar arasında)
+        DownStyle = Random.value < stunnedChance ? 1 : 0;
+        if (stunnedChance > 0f && stunnedChance < 1f && DownStyle == lastDownStyle && sameStyleStreak >= 2) DownStyle = 1 - DownStyle;
+        sameStyleStreak = DownStyle == lastDownStyle ? sameStyleStreak + 1 : 1;
+        lastDownStyle = DownStyle;
+        if (logDowned) Debug.Log("[Takedown] " + name + " çöktü: " + (DownStyle == 1 ? "AYAKTA SERSEM (kabza + kafa)" : "DİZ ÇÖKTÜ (stomp)"), this);
+        if (anim != null && animParams.Contains(DownStyleHash)) anim.SetInteger(DownStyleHash, DownStyle);
+        crouching = false;
+        victimAnimPlaying = false;
+        alerted = true;
+        BeingFinished = false;
+        downedUntil = Time.time + downedTime;
+        if (tracer) tracer.enabled = false;
+        if (flash) flash.enabled = false;
+    }
+
+    void UpdateDowned()
+    {
+        StopMoving();
+        crouching = false;
+        if (BeingFinished)
+        {
+            if (player != null) FacePlayer();
+            return;
+        }
+        if (Time.time >= downedUntil)
+        {
+            crouching = false;
+            nextDownAllowed = Time.time + downCooldown;
+            lastHealth = health != null ? health.Health : lastHealth;
+            nextShotTime = Time.time + reactionTime;
+            Engage();
+        }
+    }
+
+    /// <summary>Oyuncu infaza başladı: düşman yerde kalır ve oyuncuya döner.</summary>
+    public void BeginTakedown()
+    {
+        if (CurrentState != State.Downed) return;
+        BeingFinished = true;
+    }
+
+    /// <summary>İnfaz darbesi: diz çökmüş halden sırtüstü düşme animasyonu.</summary>
+    public void PlayTakedownFall()
+    {
+        victimAnimPlaying = true;
+        if (anim != null && animParams.Contains(VictimHash)) anim.SetTrigger(VictimHash);
+        if (anim != null && animParams.Contains(DownedHash)) anim.SetBool(DownedHash, false);
+    }
+
     void EnterDead()
     {
         if (CurrentState == State.Dead) return;
+        BeingFinished = false;
         ReleaseCover();
         CurrentState = State.Dead;
         crouching = false;
+        victimAnimPlaying = false;
+        if (anim != null && animParams.Contains(DownedHash)) anim.SetBool(DownedHash, false);
         if (agent.enabled) { if (agent.isOnNavMesh) agent.isStopped = true; agent.enabled = false; }
         if (tracer) tracer.enabled = false;
         if (flash) flash.enabled = false;
@@ -492,6 +582,9 @@ public class EnemyAI : MonoBehaviour
         CurrentState = State.Idle;
         alerted = false;
         crouching = false;
+        BeingFinished = false;
+        victimAnimPlaying = false;
+        legDamageAccum = 0f;
         lastHealth = health != null ? health.Health : 0f;
     }
 
@@ -503,7 +596,18 @@ public class EnemyAI : MonoBehaviour
         if (zone == HitReaction.Zone.LeftArm || zone == HitReaction.Zone.RightArm) t *= 1.4f;
         nextShotTime = Mathf.Max(nextShotTime, Time.time + t);
         if (zone == HitReaction.Zone.LeftLeg || zone == HitReaction.Zone.RightLeg)
+        {
             legSlowUntil = Time.time + legSlowTime;
+            if (Time.time - lastLegHitTime > legDamageResetTime) legDamageAccum = 0f;
+            lastLegHitTime = Time.time;
+            legDamageAccum += damage;
+            if (downOnLegHit && CurrentState != State.Downed && CurrentState != State.Dead
+                && legDamageAccum >= legDownMinDamage && Time.time >= nextDownAllowed)
+            {
+                legDamageAccum = 0f;
+                EnterDowned();
+            }
+        }
     }
 
     void TryShoot()
@@ -597,6 +701,7 @@ public class EnemyAI : MonoBehaviour
         if (animParams.Contains(CrouchHash)) anim.SetBool(CrouchHash, crouching);
         if (animParams.Contains(CoverHash)) anim.SetBool(CoverHash, CurrentState == State.Hide && !cover.low);
         if (animParams.Contains(GroundedHash)) anim.SetBool(GroundedHash, true);
+        if (animParams.Contains(DownedHash)) anim.SetBool(DownedHash, CurrentState == State.Downed && !victimAnimPlaying);
     }
 
     void SetF(int hash, float value, bool damp)

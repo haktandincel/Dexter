@@ -41,6 +41,18 @@ public class TPSCamera : MonoBehaviour
     public float sprintFov = 68f;
     public float fovSpeed = 8f;
 
+    [Header("Sarsıntı")]
+    [Tooltip("Tam sarsıntıda en fazla dönme (derece)")]
+    public float shakeMaxAngle = 3.5f;
+    [Tooltip("Tam sarsıntıda en fazla kayma (m)")]
+    public float shakeMaxOffset = 0.07f;
+    public float shakeFrequency = 22f;
+    [Tooltip("Sarsıntının saniyede sönme miktarı")]
+    public float shakeDecay = 2.8f;
+    [Tooltip("FOV vuruşunun sönme hızı")]
+    public float fovPunchDecay = 14f;
+    float trauma, fovPunchAmount, shakeSeed;
+
     [Header("Çarpışma")]
     public LayerMask collisionMask = ~0;
     public float collisionRadius = 0.2f;
@@ -161,11 +173,55 @@ public class TPSCamera : MonoBehaviour
         // 4) Hâlâ bir objenin içindeyse (spherecast başlangıçta iç içeyken kaçırır) karaktere doğru it
         camPos = PushOutOfGeometry(camPos, pivot);
 
+        // Sarsıntı (trauma^2: küçük değerler hafif, büyükler sert)
+        if (trauma > 0f)
+        {
+            float k = trauma * trauma;
+            float tt = Time.time * shakeFrequency;
+            float n1 = Mathf.PerlinNoise(shakeSeed, tt) * 2f - 1f;
+            float n2 = Mathf.PerlinNoise(shakeSeed + 10f, tt) * 2f - 1f;
+            float n3 = Mathf.PerlinNoise(shakeSeed + 20f, tt) * 2f - 1f;
+            rot = rot * Quaternion.Euler(-Mathf.Abs(n1) * shakeMaxAngle * k, n2 * shakeMaxAngle * 0.6f * k, n3 * shakeMaxAngle * 0.8f * k);
+            camPos += (rot * new Vector3(n2, n3, -Mathf.Abs(n1))) * shakeMaxOffset * k;
+            trauma = Mathf.MoveTowards(trauma, 0f, shakeDecay * dt);
+        }
+
         transform.SetPositionAndRotation(camPos, rot);
 
         // FOV
         float targetFov = aiming ? aimFov : sprinting ? sprintFov : normalFov;
-        cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, targetFov, 1f - Mathf.Exp(-fovSpeed * dt));
+        float baseFov = cam.fieldOfView - lastFovPunch;
+        baseFov = Mathf.Lerp(baseFov, targetFov, 1f - Mathf.Exp(-fovSpeed * dt));
+        fovPunchAmount = Mathf.Lerp(fovPunchAmount, 0f, 1f - Mathf.Exp(-fovPunchDecay * dt));
+        lastFovPunch = fovPunchAmount;
+        cam.fieldOfView = baseFov + fovPunchAmount;
+    }
+
+    float lastFovPunch;
+
+    /// <summary>Kamerayı bir noktaya çevirir (infazda nişanı hedefe kilitlemek için).</summary>
+    public void LookAt(Vector3 worldPoint, float sharpness = 18f)
+    {
+        Vector3 d = worldPoint - transform.position;
+        if (d.sqrMagnitude < 1e-4f) return;
+        float yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+        float pitch = -Mathf.Asin(Mathf.Clamp(d.normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
+        float k = 1f - Mathf.Exp(-sharpness * Time.unscaledDeltaTime);
+        Yaw = Mathf.Repeat(Mathf.LerpAngle(Yaw, yaw, k), 360f);
+        Pitch = Mathf.Clamp(Mathf.LerpAngle(Pitch, pitch, k), minPitch, maxPitch);
+    }
+
+    /// <summary>Kamera sarsıntısı ekler (0-1, birikir).</summary>
+    public void AddShake(float amount)
+    {
+        if (trauma <= 0f) shakeSeed = Random.Range(0f, 100f);
+        trauma = Mathf.Clamp01(trauma + amount);
+    }
+
+    /// <summary>Anlık FOV genişlemesi (derece), hızla söner.</summary>
+    public void AddFovPunch(float degrees)
+    {
+        fovPunchAmount = Mathf.Max(fovPunchAmount, degrees);
     }
 
     /// <summary>Ateş edince kamerayı yukarı/yana teper ve crosshair'i açar.</summary>

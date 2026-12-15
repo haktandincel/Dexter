@@ -78,6 +78,8 @@ public class TPSCharacterController : MonoBehaviour
     [System.NonSerialized] public float overrideYaw;
     /// <summary>true iken zıplama girdisi yok sayılır (ör. tekme sırasında).</summary>
     [System.NonSerialized] public bool blockJump;
+    /// <summary>true iken nişan alınamaz (infaz/yakın dövüş animasyonları sırasında).</summary>
+    [System.NonSerialized] public bool suppressAim;
     /// <summary>true iken karakter çömelik tutulur; false olunca (zorla çömeltildiyse) kalkar.</summary>
     public bool ForceCrouch { get; set; }
     bool crouchForced;
@@ -132,6 +134,7 @@ public class TPSCharacterController : MonoBehaviour
         jumpedThisFrame = false;
 
         ReadInput();
+
         HandleCrouch(dt);
         HandleGroundAndJump(dt);
         HandleMovement(dt);
@@ -324,7 +327,8 @@ public class TPSCharacterController : MonoBehaviour
         // Nişan tuşu bırakıldığı an bekleyen hip-fire isteğini iptal et (gecikmesiz bırakma)
         if (prevAimHeld && !aimHeld) aimRequestUntil = 0f;
         prevAimHeld = aimHeld;
-        IsAiming = aimHeld || Time.time < aimRequestUntil;
+        if (suppressAim) aimRequestUntil = 0f;
+        IsAiming = !suppressAim && (aimHeld || Time.time < aimRequestUntil);
 
         Vector3 camF = cam != null ? cam.PlanarForward : transform.forward;
         Vector3 camR = Vector3.Cross(Vector3.up, camF);

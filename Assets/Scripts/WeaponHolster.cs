@@ -25,6 +25,7 @@ public class WeaponHolster : MonoBehaviour
     public TPSCamera cam;
     public Animator animator;
     public MeleeKick melee;
+    public TakedownSystem takedown;
     public Transform handSocket;     // sağ el altındaki WeaponSocket
 
     [Header("Silahlar")]
@@ -60,6 +61,8 @@ public class WeaponHolster : MonoBehaviour
     public float releaseClipTime = 1.27f;
     [Tooltip("Pull Out klibinin bu oranında silah hazır sayılır (ateş edilebilir).")]
     [Range(0.5f, 1f)] public float drawReadyFraction = 0.82f;
+    [Tooltip("Tüfek reload klibinin uzunluğu (sn). Hız, silahın reloadTime değerine göre ayarlanır.")]
+    public float reloadClipLength = 3.3f;
     [Tooltip("Silahın sırt ile el arasında yumuşak geçiş süresi.")]
     public float attachBlendTime = 0.18f;
 
@@ -108,6 +111,8 @@ public class WeaponHolster : MonoBehaviour
     static readonly int RifleHolsterHash = Animator.StringToHash("RifleHolster");
     static readonly int RifleDrawSpeedHash = Animator.StringToHash("RifleDrawSpeed");
     static readonly int RifleHolsterSpeedHash = Animator.StringToHash("RifleHolsterSpeed");
+    static readonly int ReloadHash = Animator.StringToHash("Reload");
+    static readonly int ReloadSpeedHash = Animator.StringToHash("ReloadSpeed");
     readonly HashSet<int> animParams = new HashSet<int>();
 
     float DrawDuration => drawClipLength / Mathf.Max(0.01f, drawSpeed);
@@ -122,9 +127,11 @@ public class WeaponHolster : MonoBehaviour
         if (shooter == null) shooter = GetComponent<PistolShooter>();
         if (aimOffset == null) aimOffset = GetComponent<AimOffset>();
         if (melee == null) melee = GetComponent<MeleeKick>();
+        if (takedown == null) takedown = GetComponent<TakedownSystem>();
         if (animator == null) animator = GetComponentInChildren<Animator>();
         if (cam == null && Camera.main != null) cam = Camera.main.GetComponent<TPSCamera>();
         weapons.RemoveAll(w => w == null);
+        if (shooter != null) shooter.OnReloadStart += HandleReloadStart;
         if (animator != null)
         {
             rifleLayer = animator.GetLayerIndex(rifleLayerName);
@@ -165,6 +172,19 @@ public class WeaponHolster : MonoBehaviour
             if (s < -0.1f) { Select((currentIndex - 1 + weapons.Count) % weapons.Count); return; }
         }
         if (gp != null && gp.dpad.up.wasPressedThisFrame) Select((currentIndex + 1) % weapons.Count);
+    }
+
+    void OnDestroy()
+    {
+        if (shooter != null) shooter.OnReloadStart -= HandleReloadStart;
+    }
+
+    void HandleReloadStart()
+    {
+        var w = Current;
+        if (!IsRifle(w) || rstate != RifleState.Drawn) return;
+        SetFloat(ReloadSpeedHash, reloadClipLength / Mathf.Max(0.1f, w.reloadTime));
+        SetTrigger(ReloadHash);
     }
 
     /// <summary>Seçili tüfeği sırta tak / sırttan çek.</summary>
@@ -340,7 +360,7 @@ public class WeaponHolster : MonoBehaviour
     void UpdateRifleLayer(WeaponData cur, float dt)
     {
         bool rifle = IsRifle(cur);
-        bool kicking = melee != null && melee.IsKicking;
+        bool kicking = (melee != null && melee.IsKicking) || (takedown != null && takedown.InMeleePhase);
         float target = rifle && rstate != RifleState.Holstered && !kicking ? 1f : 0f;
         if (rifleLayer >= 0 && animator != null)
         {
@@ -350,7 +370,8 @@ public class WeaponHolster : MonoBehaviour
         else rifleWeight = target;
 
         SetBool(RifleAimHash, rifle && rstate == RifleState.Drawn && character.IsAiming);
-        float ikTarget = rifle && rstate == RifleState.Drawn && InHand && !kicking ? 1f : 0f;
+        bool reloading = shooter != null && shooter.IsReloading;
+        float ikTarget = rifle && rstate == RifleState.Drawn && InHand && !kicking && !reloading ? 1f : 0f;
         ikWeight = Mathf.MoveTowards(ikWeight, ikTarget, 6f * dt);
     }
 

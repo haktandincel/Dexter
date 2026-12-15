@@ -39,6 +39,9 @@ public class PistolShooter : MonoBehaviour
     public float falloffStart = 1000f;
     public float falloffEnd = 1000f;
     [Range(0f, 1f)] public float falloffMinMultiplier = 1f;
+    [Tooltip("Tam isabette geri itme mesafesi (m).")]
+    public float knockback = 0f;
+    public float knockbackTime = 0.25f;
 
     [Header("Hip-fire")]
     [Tooltip("Nişan almadan ateş edince karakter bu kadar süre nişanda kalır.")]
@@ -65,6 +68,8 @@ public class PistolShooter : MonoBehaviour
 
     /// <summary>Her atışta tetiklenir (üst gövde tepmesi, sesler vb. buna bağlanır).</summary>
     public event System.Action OnFire;
+    /// <summary>Reload başlayınca tetiklenir (animasyon için).</summary>
+    public event System.Action OnReloadStart;
 
     /// <summary>Aktif silahın üst gövde tepme çarpanı.</summary>
     public float BodyRecoilScale { get; private set; } = 1f;
@@ -113,15 +118,17 @@ public class PistolShooter : MonoBehaviour
         damage = w.damage; pellets = Mathf.Max(1, w.pellets); spreadAngle = w.spreadAngle;
         range = w.range; falloffStart = w.falloffStart; falloffEnd = w.falloffEnd; falloffMinMultiplier = w.falloffMinMultiplier;
         fireRate = w.fireRate; magazineSize = w.magazineSize; reloadTime = w.reloadTime; hitForce = w.hitForce;
+        knockback = w.knockback; knockbackTime = w.knockbackTime;
         recoilUp = w.recoilUp; recoilSide = w.recoilSide;
         weaponKickBack = w.weaponKickBack; weaponKickUp = w.weaponKickUp;
         BodyRecoilScale = w.bodyRecoilScale;
         if (w.fireSound != null) fireSound = w.fireSound;
         if (w.reloadSound != null) reloadSound = w.reloadSound;
-        if (audioSource == null && (fireSound != null || reloadSound != null))
+        if (audioSource == null && (fireSound != null || reloadSound != null || w.cycleSound != null))
         {
             audioSource = gameObject.AddComponent<AudioSource>();
-            audioSource.spatialBlend = 0.6f;
+            audioSource.spatialBlend = 0.15f;
+            audioSource.playOnAwake = false;
         }
 
         Ammo = w.ammo < 0 ? magazineSize : Mathf.Min(w.ammo, magazineSize);
@@ -175,16 +182,31 @@ public class PistolShooter : MonoBehaviour
         UpdateKick();
     }
 
+    Vector3? forcedAim;
+    float scriptedDamageMult = 1f;
+
+    /// <summary>İnfaz vb. için: belirtilen noktaya (ör. kafaya) tek atış. Mermi/hazırlık şartı aranmaz.</summary>
+    public void FireScripted(Vector3 target, float damageMultiplier = 1f)
+    {
+        forcedAim = target;
+        scriptedDamageMult = damageMultiplier;
+        if (Ammo <= 0) Ammo = 1;
+        Fire();
+        forcedAim = null;
+        scriptedDamageMult = 1f;
+    }
+
     void Fire()
     {
         nextFireTime = Time.time + 1f / fireRate;
         Ammo--;
 
         Vector3 origin = muzzle != null ? muzzle.position : transform.position + Vector3.up * 1.4f;
-        Vector3 aimPoint = cam != null ? cam.GetAimPoint(range, hitMask) : origin + transform.forward * range;
+        Vector3 aimPoint = forcedAim ?? (cam != null ? cam.GetAimPoint(range, hitMask) : origin + transform.forward * range);
         Vector3 aimDir = (aimPoint - origin).normalized;
 
         pelletHits.Clear();
+        bool heavyHit = false;
         var ends = new Vector3[pellets];
         for (int i = 0; i < pellets; i++)
         {
@@ -199,7 +221,7 @@ public class PistolShooter : MonoBehaviour
                 if (dmg != null)
                 {
                     var zone = hit.collider.GetComponent<HitZone>();
-                    float amount = damage * (zone != null ? zone.damageMultiplier : 1f) * Falloff(hit.distance);
+                    float amount = damage * scriptedDamageMult * (zone != null ? zone.damageMultiplier : 1f) * Falloff(hit.distance);
                     pelletHits.TryGetValue(dmg, out var ph);
                     if (ph.count == 0) { ph.point = hit.point; ph.dir = dir; }
                     ph.damage += amount;
@@ -225,6 +247,23 @@ public class PistolShooter : MonoBehaviour
         {
             var ph = kv.Value;
             kv.Key.TakeDamage(ph.damage, ph.point, ph.dir);
+            var w = CurrentWeapon;
+            if (w != null)
+            {
+                // Öldüren ağır atış: ragdoll'u silahın gücüyle ekstra it
+                if (w.ragdollForceMultiplier > 1f)
+                {
+                    var rd = ((Component)kv.Key).GetComponent<EnemyRagdoll>();
+                    if (rd != null && rd.IsActive) rd.AddImpulse(ph.point, ph.dir, ph.damage * (w.ragdollForceMultiplier - 1f));
+                }
+                if (w.hitStop > 0f && ph.damage >= w.hitStopMinDamage) heavyHit = true;
+            }
+            if (knockback > 0f)
+            {
+                // İsabet eden hasar oranı kadar it (8/8 yakın atış = tam mesafe)
+                float frac = Mathf.Clamp01(ph.damage / Mathf.Max(0.01f, damage * pellets));
+                Knockback.Push(((Component)kv.Key).gameObject, ph.dir, knockback * frac, knockbackTime);
+            }
             lastHitTime = Time.time;
             lastHitWasHead = ph.head;
             LastHitInfo = (ph.head ? "HEAD " : "BODY ") + ((Component)kv.Key).name + " -" + ph.damage.ToString("0")
@@ -233,12 +272,45 @@ public class PistolShooter : MonoBehaviour
 
         StartCoroutine(ShotFx(origin, ends));
 
-        if (cam != null) cam.AddRecoil(recoilUp, Random.Range(-recoilSide, recoilSide));
+        if (cam != null)
+        {
+            cam.AddRecoil(recoilUp, Random.Range(-recoilSide, recoilSide));
+            if (CurrentWeapon != null)
+            {
+                cam.AddShake(CurrentWeapon.cameraShake);
+                if (CurrentWeapon.fovPunch > 0f) cam.AddFovPunch(CurrentWeapon.fovPunch);
+            }
+        }
         kick = 1f;
         OnFire?.Invoke();
-        if (audioSource != null && fireSound != null) audioSource.PlayOneShot(fireSound);
+        if (audioSource != null && fireSound != null)
+        {
+            audioSource.pitch = Random.Range(0.95f, 1.05f);
+            audioSource.PlayOneShot(fireSound, CurrentWeapon != null ? CurrentWeapon.fireVolume : 1f);
+        }
+        if (audioSource != null && CurrentWeapon != null && CurrentWeapon.cycleSound != null && Ammo > 0)
+            StartCoroutine(PlayCycle(CurrentWeapon, CurrentWeapon.cycleSound, CurrentWeapon.cycleDelay));
+        if (heavyHit) StartCoroutine(HitStop(CurrentWeapon.hitStop));
 
         if (Ammo <= 0) TryReload();
+    }
+
+    IEnumerator PlayCycle(WeaponData w, AudioClip clip, float delay)
+    {
+        yield return new WaitForSeconds(delay);
+        if (CurrentWeapon == w && !IsReloading && audioSource != null) audioSource.PlayOneShot(clip, 0.8f);
+    }
+
+    static bool hitStopping;
+    /// <summary>Ağır isabette oyunu çok kısa yavaşlatır (gerçek zamanla ölçülür).</summary>
+    static IEnumerator HitStop(float duration)
+    {
+        if (hitStopping || Time.timeScale < 0.99f) yield break;
+        hitStopping = true;
+        Time.timeScale = 0.05f;
+        yield return new WaitForSecondsRealtime(duration);
+        Time.timeScale = 1f;
+        hitStopping = false;
     }
 
     float Falloff(float dist)
@@ -319,6 +391,8 @@ public class PistolShooter : MonoBehaviour
     void TryReload()
     {
         if (IsReloading || Ammo >= magazineSize) return;
+        // Tüfek tipi silah sırttayken / çekilirken reload yapılmaz (animasyon silah elde oynar)
+        if (holster != null && CurrentWeapon != null && CurrentWeapon.holdType == WeaponData.HoldType.Rifle && !holster.ReadyToFire) return;
         reloadRoutine = StartCoroutine(Reload());
     }
 
@@ -326,6 +400,7 @@ public class PistolShooter : MonoBehaviour
     {
         IsReloading = true;
         shotQueued = false;
+        OnReloadStart?.Invoke();
         if (audioSource != null && reloadSound != null) audioSource.PlayOneShot(reloadSound);
         yield return new WaitForSeconds(reloadTime);
         Ammo = magazineSize;
@@ -349,7 +424,8 @@ public class PistolShooter : MonoBehaviour
         if (audioSource == null && (fireSound != null || reloadSound != null))
         {
             audioSource = gameObject.AddComponent<AudioSource>();
-            audioSource.spatialBlend = 0.6f;
+            audioSource.spatialBlend = 0.15f;
+            audioSource.playOnAwake = false;
         }
 
         // Namlu alevi ışığı

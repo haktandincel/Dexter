@@ -45,6 +45,10 @@ public class WeaponData : MonoBehaviour
     public int magazineSize = 12;
     public float reloadTime = 1.3f;
     public float hitForce = 6f;
+    [Tooltip("Tam isabette düşmanı geri itme mesafesi (m). Saçmalı silahta isabet eden saçma oranıyla ölçeklenir.")]
+    public float knockback = 0f;
+    [Tooltip("Geri itmenin süresi (sn).")]
+    public float knockbackTime = 0.25f;
 
     [Header("Geri tepme")]
     public float recoilUp = 1.6f;
@@ -56,9 +60,25 @@ public class WeaponData : MonoBehaviour
     [Tooltip("Crosshair'e eklenen açıklık (piksel).")]
     public float crosshairExtra = 0f;
 
+    [Header("His (vuruş hissi)")]
+    [Tooltip("Ateşte kamera sarsıntısı (0-1). Tabanca ~0.15, pompalı ~0.6")]
+    [Range(0f, 1f)] public float cameraShake = 0.15f;
+    [Tooltip("Ateşte anlık FOV genişlemesi (derece); 'patlama' hissi verir")]
+    public float fovPunch = 0f;
+    [Tooltip("Ağır isabette oyunun kısa süre donması (sn). 0 = kapalı")]
+    public float hitStop = 0f;
+    [Tooltip("Hit-stop için gereken en az isabet hasarı")]
+    public float hitStopMinDamage = 50f;
+    [Tooltip("Öldürdüğü düşmanın ragdoll itme çarpanı")]
+    public float ragdollForceMultiplier = 1f;
+
     [Header("Ses")]
     public AudioClip fireSound;
     public AudioClip reloadSound;
+    [Tooltip("Atıştan sonra çalan mekanizma sesi (pompa çekme vb.)")]
+    public AudioClip cycleSound;
+    public float cycleDelay = 0.35f;
+    [Range(0f, 1f)] public float fireVolume = 1f;
 
     /// <summary>Şarjördeki mermi (silah değiştirince korunur).</summary>
     [System.NonSerialized] public int ammo = -1;
